@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>岡崎城下マスオくん 30エリア規模ベンチ試作</title>
+<style>
+  body{font-family:system-ui,"Hiragino Kaku Gothic ProN",sans-serif;margin:0;background:#1d2430;color:#eef2f7}
+  header{padding:14px 18px;background:#141a24;border-bottom:3px solid #f2c94c}
+  h1{font-size:20px;margin:0 0 6px} .sub{font-size:13px;color:#b9c4d4;line-height:1.6}
+  main{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:14px;padding:14px}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .panel{background:#252e3d;border:1px solid #3a465c;border-radius:10px;padding:12px}
+  .panel h2{font-size:15px;margin:0 0 10px;color:#f2c94c}
+  .district{margin-bottom:12px}
+  .district h3{font-size:13px;margin:0 0 6px;color:#9fd8e8}
+  .row{display:flex;align-items:stretch;gap:0;flex-wrap:wrap}
+  .node{flex:1 1 120px;min-width:118px;margin:3px;padding:8px;border-radius:8px;border:2px solid #4a5872;
+        background:#2e394d;color:#eef2f7;cursor:pointer;text-align:left;font-size:12px;line-height:1.5}
+  .node:hover{border-color:#f2c94c}
+  .node.selected{border-color:#f2c94c;background:#3d4a63}
+  .node.current{outline:3px solid #63d6a4}
+  .node.cleared{opacity:.75} .node.locked{opacity:.45}
+  .node .id{font-weight:700;color:#f2c94c}
+  .badge{display:inline-block;padding:0 5px;border-radius:6px;background:#141a24;font-size:11px;margin-right:3px}
+  .badge.shop{background:#5b4a1f}.badge.boss{background:#6d2c91}.badge.existing{background:#1f5b4a}
+  .arrow{align-self:center;color:#8fa3bf;font-size:16px;padding:0 1px}
+  .shortcut{font-size:12px;color:#9fd8e8;margin-top:2px}
+  table{border-collapse:collapse;width:100%;font-size:12.5px}
+  td,th{border-bottom:1px solid #3a465c;padding:5px 6px;text-align:left;vertical-align:top}
+  button.act{background:#f2c94c;color:#141a24;border:0;border-radius:8px;padding:8px 12px;
+             font-weight:700;cursor:pointer;margin:3px 3px 3px 0;font-size:13px}
+  button.act:disabled{background:#4a5872;color:#9aa7ba;cursor:not-allowed}
+  button.ghost{background:#2e394d;color:#eef2f7;border:1px solid #4a5872}
+  #strip{position:relative;height:74px;background:linear-gradient(#87b7d9 0 45%,#b8a488 45% 100%);
+         border-radius:8px;overflow:hidden;margin:8px 0}
+  #avatar{position:absolute;bottom:12px;width:30px;height:42px;border-radius:14px 14px 8px 8px;
+          background:#14919b;border:3px solid #f28c28;transition:left .12s}
+  .gate{position:absolute;bottom:6px;font-size:11px;background:rgba(20,26,36,.8);color:#fff;
+        padding:2px 6px;border-radius:6px}
+  #log{font-size:12.5px;line-height:1.7;max-height:180px;overflow:auto;background:#141a24;
+       border-radius:8px;padding:8px 10px}
+  .hud{display:flex;gap:8px;flex-wrap:wrap;font-size:13px;margin:6px 0}
+  .hud span{background:#141a24;border-radius:8px;padding:5px 9px}
+  .note{font-size:12px;color:#b9c4d4;line-height:1.7}
+</style>
+</head>
+<body>
+<header>
+  <h1>岡崎城下マスオくん — 30エリア規模ベンチ試作</h1>
+  <div class="sub">
+    合計<b>30エリア</b>（既存3：A01道場前通り／A02夕市路地／A30みんなの広場 ＋ 新規27エリア）。
+    6地区×5エリアの本線一本道＋地区末から地区入口への戻り近道。ボスはA30固定、店は回復のみ。
+    これは接続・編成・経済の確認用試作で、本番HTML・本番コードとは別ファイルです。原作素材は使っていません。
+  </div>
+</header>
+<main>
+  <section class="panel">
+    <h2>エリア接続図（クリックで詳細）</h2>
+    <div id="map"></div>
+    <p class="note">→ は出入り口（次へは現在エリアのクリアフラグ必須、戻りは訪問済みならいつでも可）。
+    地区末（A05/A10/A15/A20/A25）クリア後は地区入口への戻り近道が開きます（進行スキップはできません）。
+    クリア済みエリアは敵なし・再戦なし（稼ぎ防止）という現行仕様を30エリアでも維持します。</p>
+    <h2>簡易プレイ（歩いてエリア移動）</h2>
+    <div class="hud" id="hud"></div>
+    <div id="strip">
+      <div class="gate" style="left:6px">◀ 前のエリア</div>
+      <div class="gate" style="right:6px">次のエリア ▶</div>
+      <div id="avatar"></div>
+    </div>
+    <div>
+      <button class="act ghost" id="btnLeft">◀ 歩く</button>
+      <button class="act ghost" id="btnRight">歩く ▶</button>
+      <button class="act" id="btnClear">このエリアをクリアする（ウェーブ消化を省略）</button>
+      <button class="act ghost" id="btnShop">寄り道商店（回復のみ）</button>
+      <button class="act ghost" id="btnReset">最初から</button>
+    </div>
+    <p class="note">キーボード ← → でも歩けます。端の出入り口まで歩くと移動します（未クリアでは次へ進めません）。
+    クリアすると経験値・お金が入り、レベル（提案曲線 55+60×(Lv-1)）と所持金が更新されます。</p>
+    <div id="log"></div>
+  </section>
+  <section class="panel">
+    <h2>エリア詳細</h2>
+    <div id="detail"></div>
+  </section>
+</main>
+<script>
+const DATA = {"title": "岡崎城下マスオくん 30エリア規模ベンチ試作", "areaCount": 30, "composition": "既存3エリア(A01道場前通り/A02夕市路地/A30みんなの広場)+新規27エリア=合計30エリア", "enemies": {"rusher": {"label": "スピード型", "hp": 42, "exp": 12, "money": 25}, "sprinter": {"label": "ダッシュ型", "hp": 34, "exp": 16, "money": 30}, "bruiser": {"label": "パワー型", "hp": 86, "exp": 24, "money": 45}, "grappler": {"label": "掴み型", "hp": 72, "exp": 30, "money": 50}, "boss": {"label": "わがままマグマ", "hp": 270, "exp": 120, "money": 300}}, "members": {"tatsuya": {"name": "たつや", "type": "rusher"}, "iemitsu": {"name": "いえみつ", "type": "rusher"}, "ryu": {"name": "りゅう", "type": "sprinter"}, "hajimaru": {"name": "はじまる", "type": "sprinter"}, "namanew": {"name": "なまにゅう", "type": "bruiser"}, "meganezar": {"name": "メガネザル", "type": "grappler"}}, "districts": [{"name": "第1地区 城下の入口", "hp_scale": 1.0, "price_scale": 1.0}, {"name": "第2地区 川辺と宿場", "hp_scale": 1.2, "price_scale": 1.5}, {"name": "第3地区 商店街と市場", "hp_scale": 1.4, "price_scale": 2.0}, {"name": "第4地区 坂道と住宅街", "hp_scale": 1.6, "price_scale": 2.5}, {"name": "第5地区 工房と用水路", "hp_scale": 1.8, "price_scale": 3.0}, {"name": "第6地区 城門と広場", "hp_scale": 2.0, "price_scale": 3.5}], "shopItems": [{"id": "onigiri", "name": "おにぎり", "price": 35, "kind": "heal-now", "heal": 25}, {"id": "onigiri-set", "name": "おにぎりセット", "price": 60, "kind": "heal-now", "heal": 40}, {"id": "bento", "name": "持ち帰り弁当", "price": 90, "kind": "carry", "heal": 50}, {"id": "drink-large", "name": "元気ドリンク大", "price": 180, "kind": "heal-now", "heal": 0, "fullHeal": true}], "shopAfter": [2, 5, 8, 11, 14, 17, 20, 23, 26, 29], "bossHpScale": 2.0, "levelCurveCurrent": {"base": 55, "growth": 35}, "levelCurveProposed": {"base": 55, "growth": 60}, "areas": [{"index": 1, "id": "A01", "name": "道場前通り", "sign": "マスオ道場前", "district": 1, "districtName": "第1地区 城下の入口", "intent": "既存エリア1。基本操作と挟み撃ち回避の導入。", "existing": true, "boss": false, "shopAfterClear": false, "hpScale": 1.0, "priceScale": 1.0, "prev": null, "next": 2, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "rusher", "member": "tatsuya", "hp": 42, "exp": 12, "money": 25}, {"type": "rusher", "member": "iemitsu", "hp": 42, "exp": 12, "money": 25}]}, {"label": "WAVE 2", "spawns": [{"type": "sprinter", "member": "ryu", "hp": 34, "exp": 16, "money": 30}, {"type": "rusher", "member": "tatsuya", "hp": 42, "exp": 12, "money": 25}, {"type": "rusher", "member": "iemitsu", "hp": 42, "exp": 12, "money": 25}]}]}, {"index": 2, "id": "A02", "name": "夕市路地", "sign": "夕市アーケード", "district": 1, "districtName": "第1地区 城下の入口", "intent": "既存エリア2。パワー型・掴み型の初登場。", "existing": true, "boss": false, "shopAfterClear": true, "hpScale": 1.0, "priceScale": 1.0, "prev": 1, "next": 3, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "bruiser", "member": "namanew", "hp": 86, "exp": 24, "money": 45}, {"type": "sprinter", "member": "hajimaru", "hp": 34, "exp": 16, "money": 30}, {"type": "rusher", "member": "tatsuya", "hp": 42, "exp": 12, "money": 25}]}, {"label": "WAVE 2", "spawns": [{"type": "grappler", "member": "meganezar", "hp": 72, "exp": 30, "money": 50}, {"type": "rusher", "member": "iemitsu", "hp": 42, "exp": 12, "money": 25}, {"type": "sprinter", "member": "ryu", "hp": 34, "exp": 16, "money": 30}, {"type": "rusher", "member": "tatsuya", "hp": 42, "exp": 12, "money": 25}]}]}, {"index": 3, "id": "A03", "name": "桜並木通り", "sign": "桜並木", "district": 1, "districtName": "第1地区 城下の入口", "intent": "ダッシュ型の突進を奥行きずらしでかわす練習。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 1.0, "priceScale": 1.0, "prev": 2, "next": 4, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "rusher", "member": "tatsuya", "hp": 42, "exp": 12, "money": 25}, {"type": "sprinter", "member": "ryu", "hp": 34, "exp": 16, "money": 30}]}, {"label": "WAVE 2", "spawns": [{"type": "sprinter", "member": "hajimaru", "hp": 34, "exp": 16, "money": 30}, {"type": "rusher", "member": "iemitsu", "hp": 42, "exp": 12, "money": 25}, {"type": "sprinter", "member": "ryu", "hp": 34, "exp": 16, "money": 30}]}]}, {"index": 4, "id": "A04", "name": "石垣下通り", "sign": "石垣下", "district": 1, "districtName": "第1地区 城下の入口", "intent": "スピード型の連続で同時出現2・同時攻撃1の読み合い。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 1.0, "priceScale": 1.0, "prev": 3, "next": 5, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "rusher", "member": "tatsuya", "hp": 42, "exp": 12, "money": 25}, {"type": "rusher", "member": "iemitsu", "hp": 42, "exp": 12, "money": 25}]}, {"label": "WAVE 2", "spawns": [{"type": "rusher", "member": "tatsuya", "hp": 42, "exp": 12, "money": 25}, {"type": "sprinter", "member": "hajimaru", "hp": 34, "exp": 16, "money": 30}, {"type": "rusher", "member": "iemitsu", "hp": 42, "exp": 12, "money": 25}]}]}, {"index": 5, "id": "A05", "name": "城下町入口広場", "sign": "城下町入口", "district": 1, "districtName": "第1地区 城下の入口", "intent": "第1地区の締め。6人全員が顔見せする総復習。", "existing": false, "boss": false, "shopAfterClear": true, "hpScale": 1.0, "priceScale": 1.0, "prev": 4, "next": 6, "shortcutBackTo": 1, "waves": [{"label": "WAVE 1", "spawns": [{"type": "rusher", "member": "tatsuya", "hp": 42, "exp": 12, "money": 25}, {"type": "sprinter", "member": "ryu", "hp": 34, "exp": 16, "money": 30}, {"type": "bruiser", "member": "namanew", "hp": 86, "exp": 24, "money": 45}]}, {"label": "WAVE 2", "spawns": [{"type": "grappler", "member": "meganezar", "hp": 72, "exp": 30, "money": 50}, {"type": "rusher", "member": "iemitsu", "hp": 42, "exp": 12, "money": 25}, {"type": "sprinter", "member": "hajimaru", "hp": 34, "exp": 16, "money": 30}]}]}, {"index": 6, "id": "A06", "name": "川辺の遊歩道", "sign": "川辺遊歩道", "district": 2, "districtName": "第2地区 川辺と宿場", "intent": "横に長い地形想定。ダッシュ型主体で移動を促す。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 1.2, "priceScale": 1.5, "prev": 5, "next": 7, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "sprinter", "member": "ryu", "hp": 41, "exp": 16, "money": 30}, {"type": "sprinter", "member": "hajimaru", "hp": 41, "exp": 16, "money": 30}]}, {"label": "WAVE 2", "spawns": [{"type": "sprinter", "member": "ryu", "hp": 41, "exp": 16, "money": 30}, {"type": "rusher", "member": "tatsuya", "hp": 50, "exp": 12, "money": 25}, {"type": "sprinter", "member": "hajimaru", "hp": 41, "exp": 16, "money": 30}]}]}, {"index": 7, "id": "A07", "name": "橋のたもと広場", "sign": "橋のたもと", "district": 2, "districtName": "第2地区 川辺と宿場", "intent": "橋の出入り口を挟む往復導線の要。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 1.2, "priceScale": 1.5, "prev": 6, "next": 8, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "rusher", "member": "iemitsu", "hp": 50, "exp": 12, "money": 25}, {"type": "bruiser", "member": "namanew", "hp": 103, "exp": 24, "money": 45}]}, {"label": "WAVE 2", "spawns": [{"type": "sprinter", "member": "ryu", "hp": 41, "exp": 16, "money": 30}, {"type": "rusher", "member": "tatsuya", "hp": 50, "exp": 12, "money": 25}, {"type": "bruiser", "member": "namanew", "hp": 103, "exp": 24, "money": 45}]}]}, {"index": 8, "id": "A08", "name": "渡し場跡", "sign": "渡し場跡", "district": 2, "districtName": "第2地区 川辺と宿場", "intent": "掴み型とスピード型の連携。投げ巻き込みが活きる。", "existing": false, "boss": false, "shopAfterClear": true, "hpScale": 1.2, "priceScale": 1.5, "prev": 7, "next": 9, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "grappler", "member": "meganezar", "hp": 86, "exp": 30, "money": 50}, {"type": "rusher", "member": "iemitsu", "hp": 50, "exp": 12, "money": 25}]}, {"label": "WAVE 2", "spawns": [{"type": "rusher", "member": "tatsuya", "hp": 50, "exp": 12, "money": 25}, {"type": "grappler", "member": "meganezar", "hp": 86, "exp": 30, "money": 50}, {"type": "sprinter", "member": "hajimaru", "hp": 41, "exp": 16, "money": 30}]}]}, {"index": 9, "id": "A09", "name": "宿場通り", "sign": "宿場通り", "district": 2, "districtName": "第2地区 川辺と宿場", "intent": "店の多い通り。回復してから先へ、の判断を教える。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 1.2, "priceScale": 1.5, "prev": 8, "next": 10, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "rusher", "member": "iemitsu", "hp": 50, "exp": 12, "money": 25}, {"type": "sprinter", "member": "ryu", "hp": 41, "exp": 16, "money": 30}, {"type": "rusher", "member": "tatsuya", "hp": 50, "exp": 12, "money": 25}]}, {"label": "WAVE 2", "spawns": [{"type": "bruiser", "member": "namanew", "hp": 103, "exp": 24, "money": 45}, {"type": "sprinter", "member": "hajimaru", "hp": 41, "exp": 16, "money": 30}, {"type": "rusher", "member": "iemitsu", "hp": 50, "exp": 12, "money": 25}]}]}, {"index": 10, "id": "A10", "name": "問屋街", "sign": "問屋街", "district": 2, "districtName": "第2地区 川辺と宿場", "intent": "第2地区の締め。パワー型2体の時間差出現。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 1.2, "priceScale": 1.5, "prev": 9, "next": 11, "shortcutBackTo": 6, "waves": [{"label": "WAVE 1", "spawns": [{"type": "bruiser", "member": "namanew", "hp": 103, "exp": 24, "money": 45}, {"type": "rusher", "member": "tatsuya", "hp": 50, "exp": 12, "money": 25}]}, {"label": "WAVE 2", "spawns": [{"type": "bruiser", "member": "namanew", "hp": 103, "exp": 24, "money": 45}, {"type": "sprinter", "member": "ryu", "hp": 41, "exp": 16, "money": 30}, {"type": "rusher", "member": "iemitsu", "hp": 50, "exp": 12, "money": 25}, {"type": "sprinter", "member": "hajimaru", "hp": 41, "exp": 16, "money": 30}]}]}, {"index": 11, "id": "A11", "name": "商店街アーケード", "sign": "商店街", "district": 3, "districtName": "第3地区 商店街と市場", "intent": "町の人が多い想定。誤爆減点に注意するエリア。", "existing": false, "boss": false, "shopAfterClear": true, "hpScale": 1.4, "priceScale": 2.0, "prev": 10, "next": 12, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "rusher", "member": "tatsuya", "hp": 59, "exp": 12, "money": 25}, {"type": "sprinter", "member": "ryu", "hp": 48, "exp": 16, "money": 30}, {"type": "rusher", "member": "iemitsu", "hp": 59, "exp": 12, "money": 25}]}, {"label": "WAVE 2", "spawns": [{"type": "sprinter", "member": "hajimaru", "hp": 48, "exp": 16, "money": 30}, {"type": "rusher", "member": "tatsuya", "hp": 59, "exp": 12, "money": 25}, {"type": "grappler", "member": "meganezar", "hp": 101, "exp": 30, "money": 50}]}]}, {"index": 12, "id": "A12", "name": "市場裏通り", "sign": "市場裏", "district": 3, "districtName": "第3地区 商店街と市場", "intent": "狭い路地想定。掴み型の間合い管理。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 1.4, "priceScale": 2.0, "prev": 11, "next": 13, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "grappler", "member": "meganezar", "hp": 101, "exp": 30, "money": 50}, {"type": "sprinter", "member": "ryu", "hp": 48, "exp": 16, "money": 30}]}, {"label": "WAVE 2", "spawns": [{"type": "grappler", "member": "meganezar", "hp": 101, "exp": 30, "money": 50}, {"type": "rusher", "member": "iemitsu", "hp": 59, "exp": 12, "money": 25}, {"type": "sprinter", "member": "hajimaru", "hp": 48, "exp": 16, "money": 30}, {"type": "rusher", "member": "tatsuya", "hp": 59, "exp": 12, "money": 25}]}]}, {"index": 13, "id": "A13", "name": "味噌蔵横丁", "sign": "味噌蔵横丁", "district": 3, "districtName": "第3地区 商店街と市場", "intent": "蔵の影から出る時間差スポーンの演出。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 1.4, "priceScale": 2.0, "prev": 12, "next": 14, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "sprinter", "member": "ryu", "hp": 48, "exp": 16, "money": 30}, {"type": "rusher", "member": "iemitsu", "hp": 59, "exp": 12, "money": 25}, {"type": "sprinter", "member": "hajimaru", "hp": 48, "exp": 16, "money": 30}]}, {"label": "WAVE 2", "spawns": [{"type": "bruiser", "member": "namanew", "hp": 120, "exp": 24, "money": 45}, {"type": "rusher", "member": "tatsuya", "hp": 59, "exp": 12, "money": 25}, {"type": "sprinter", "member": "ryu", "hp": 48, "exp": 16, "money": 30}]}]}, {"index": 14, "id": "A14", "name": "蔵屋敷通り", "sign": "蔵屋敷通り", "district": 3, "districtName": "第3地区 商店街と市場", "intent": "パワー型中心。武器拾いの活用を促す。", "existing": false, "boss": false, "shopAfterClear": true, "hpScale": 1.4, "priceScale": 2.0, "prev": 13, "next": 15, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "bruiser", "member": "namanew", "hp": 120, "exp": 24, "money": 45}, {"type": "rusher", "member": "iemitsu", "hp": 59, "exp": 12, "money": 25}, {"type": "sprinter", "member": "hajimaru", "hp": 48, "exp": 16, "money": 30}]}, {"label": "WAVE 2", "spawns": [{"type": "bruiser", "member": "namanew", "hp": 120, "exp": 24, "money": 45}, {"type": "grappler", "member": "meganezar", "hp": 101, "exp": 30, "money": 50}, {"type": "rusher", "member": "tatsuya", "hp": 59, "exp": 12, "money": 25}]}]}, {"index": 15, "id": "A15", "name": "大通り交差点", "sign": "大通り交差点", "district": 3, "districtName": "第3地区 商店街と市場", "intent": "第3地区の締め。四方スポーンの総復習。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 1.4, "priceScale": 2.0, "prev": 14, "next": 16, "shortcutBackTo": 11, "waves": [{"label": "WAVE 1", "spawns": [{"type": "rusher", "member": "iemitsu", "hp": 59, "exp": 12, "money": 25}, {"type": "sprinter", "member": "ryu", "hp": 48, "exp": 16, "money": 30}, {"type": "bruiser", "member": "namanew", "hp": 120, "exp": 24, "money": 45}]}, {"label": "WAVE 2", "spawns": [{"type": "grappler", "member": "meganezar", "hp": 101, "exp": 30, "money": 50}, {"type": "sprinter", "member": "hajimaru", "hp": 48, "exp": 16, "money": 30}, {"type": "rusher", "member": "tatsuya", "hp": 59, "exp": 12, "money": 25}, {"type": "sprinter", "member": "ryu", "hp": 48, "exp": 16, "money": 30}]}]}, {"index": 16, "id": "A16", "name": "坂道商店街", "sign": "坂道商店街", "district": 4, "districtName": "第4地区 坂道と住宅街", "intent": "高低差の見た目。奥行き移動の応用。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 1.6, "priceScale": 2.5, "prev": 15, "next": 17, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "sprinter", "member": "hajimaru", "hp": 54, "exp": 16, "money": 30}, {"type": "rusher", "member": "iemitsu", "hp": 67, "exp": 12, "money": 25}, {"type": "sprinter", "member": "ryu", "hp": 54, "exp": 16, "money": 30}]}, {"label": "WAVE 2", "spawns": [{"type": "rusher", "member": "tatsuya", "hp": 67, "exp": 12, "money": 25}, {"type": "bruiser", "member": "namanew", "hp": 138, "exp": 24, "money": 45}, {"type": "sprinter", "member": "hajimaru", "hp": 54, "exp": 16, "money": 30}]}]}, {"index": 17, "id": "A17", "name": "神社参道", "sign": "神社参道", "district": 4, "districtName": "第4地区 坂道と住宅街", "intent": "静かな参道。ダッシュ型の長距離突進。", "existing": false, "boss": false, "shopAfterClear": true, "hpScale": 1.6, "priceScale": 2.5, "prev": 16, "next": 18, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "sprinter", "member": "ryu", "hp": 54, "exp": 16, "money": 30}, {"type": "sprinter", "member": "hajimaru", "hp": 54, "exp": 16, "money": 30}, {"type": "rusher", "member": "iemitsu", "hp": 67, "exp": 12, "money": 25}]}, {"label": "WAVE 2", "spawns": [{"type": "sprinter", "member": "ryu", "hp": 54, "exp": 16, "money": 30}, {"type": "grappler", "member": "meganezar", "hp": 115, "exp": 30, "money": 50}, {"type": "rusher", "member": "tatsuya", "hp": 67, "exp": 12, "money": 25}]}]}, {"index": 18, "id": "A18", "name": "寺町通り", "sign": "寺町通り", "district": 4, "districtName": "第4地区 坂道と住宅街", "intent": "掴み型2体の連携。掴まれない距離感。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 1.6, "priceScale": 2.5, "prev": 17, "next": 19, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "grappler", "member": "meganezar", "hp": 115, "exp": 30, "money": 50}, {"type": "rusher", "member": "iemitsu", "hp": 67, "exp": 12, "money": 25}, {"type": "sprinter", "member": "hajimaru", "hp": 54, "exp": 16, "money": 30}]}, {"label": "WAVE 2", "spawns": [{"type": "grappler", "member": "meganezar", "hp": 115, "exp": 30, "money": 50}, {"type": "sprinter", "member": "ryu", "hp": 54, "exp": 16, "money": 30}, {"type": "rusher", "member": "tatsuya", "hp": 67, "exp": 12, "money": 25}]}]}, {"index": 19, "id": "A19", "name": "丘の住宅街", "sign": "丘の住宅街", "district": 4, "districtName": "第4地区 坂道と住宅街", "intent": "住宅街。町の人の応援が厚い想定。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 1.6, "priceScale": 2.5, "prev": 18, "next": 20, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "rusher", "member": "iemitsu", "hp": 67, "exp": 12, "money": 25}, {"type": "sprinter", "member": "hajimaru", "hp": 54, "exp": 16, "money": 30}, {"type": "rusher", "member": "tatsuya", "hp": 67, "exp": 12, "money": 25}]}, {"label": "WAVE 2", "spawns": [{"type": "bruiser", "member": "namanew", "hp": 138, "exp": 24, "money": 45}, {"type": "sprinter", "member": "ryu", "hp": 54, "exp": 16, "money": 30}, {"type": "rusher", "member": "iemitsu", "hp": 67, "exp": 12, "money": 25}, {"type": "sprinter", "member": "hajimaru", "hp": 54, "exp": 16, "money": 30}]}]}, {"index": 20, "id": "A20", "name": "展望台下広場", "sign": "展望台下", "district": 4, "districtName": "第4地区 坂道と住宅街", "intent": "第4地区の締め。6人の混成ウェーブ。", "existing": false, "boss": false, "shopAfterClear": true, "hpScale": 1.6, "priceScale": 2.5, "prev": 19, "next": 21, "shortcutBackTo": 16, "waves": [{"label": "WAVE 1", "spawns": [{"type": "rusher", "member": "tatsuya", "hp": 67, "exp": 12, "money": 25}, {"type": "bruiser", "member": "namanew", "hp": 138, "exp": 24, "money": 45}, {"type": "sprinter", "member": "ryu", "hp": 54, "exp": 16, "money": 30}]}, {"label": "WAVE 2", "spawns": [{"type": "grappler", "member": "meganezar", "hp": 115, "exp": 30, "money": 50}, {"type": "sprinter", "member": "hajimaru", "hp": 54, "exp": 16, "money": 30}, {"type": "rusher", "member": "iemitsu", "hp": 67, "exp": 12, "money": 25}, {"type": "rusher", "member": "tatsuya", "hp": 67, "exp": 12, "money": 25}]}]}, {"index": 21, "id": "A21", "name": "工房通り", "sign": "工房通り", "district": 5, "districtName": "第5地区 工房と用水路", "intent": "武器が落ちやすい想定。武器攻撃の爽快感。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 1.8, "priceScale": 3.0, "prev": 20, "next": 22, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "rusher", "member": "tatsuya", "hp": 76, "exp": 12, "money": 25}, {"type": "bruiser", "member": "namanew", "hp": 155, "exp": 24, "money": 45}, {"type": "sprinter", "member": "ryu", "hp": 61, "exp": 16, "money": 30}]}, {"label": "WAVE 2", "spawns": [{"type": "rusher", "member": "iemitsu", "hp": 76, "exp": 12, "money": 25}, {"type": "grappler", "member": "meganezar", "hp": 130, "exp": 30, "money": 50}, {"type": "sprinter", "member": "hajimaru", "hp": 61, "exp": 16, "money": 30}, {"type": "rusher", "member": "tatsuya", "hp": 76, "exp": 12, "money": 25}]}]}, {"index": 22, "id": "A22", "name": "用水路沿い", "sign": "用水路沿い", "district": 5, "districtName": "第5地区 工房と用水路", "intent": "細長い導線。投げて用水路方向へ、の巻き込み狙い。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 1.8, "priceScale": 3.0, "prev": 21, "next": 23, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "grappler", "member": "meganezar", "hp": 130, "exp": 30, "money": 50}, {"type": "sprinter", "member": "ryu", "hp": 61, "exp": 16, "money": 30}, {"type": "rusher", "member": "iemitsu", "hp": 76, "exp": 12, "money": 25}]}, {"label": "WAVE 2", "spawns": [{"type": "bruiser", "member": "namanew", "hp": 155, "exp": 24, "money": 45}, {"type": "sprinter", "member": "hajimaru", "hp": 61, "exp": 16, "money": 30}, {"type": "grappler", "member": "meganezar", "hp": 130, "exp": 30, "money": 50}]}]}, {"index": 23, "id": "A23", "name": "田んぼ道", "sign": "田んぼ道", "district": 5, "districtName": "第5地区 工房と用水路", "intent": "開けた地形。ダッシュ型の群れ。", "existing": false, "boss": false, "shopAfterClear": true, "hpScale": 1.8, "priceScale": 3.0, "prev": 22, "next": 24, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "sprinter", "member": "ryu", "hp": 61, "exp": 16, "money": 30}, {"type": "sprinter", "member": "hajimaru", "hp": 61, "exp": 16, "money": 30}, {"type": "rusher", "member": "tatsuya", "hp": 76, "exp": 12, "money": 25}]}, {"label": "WAVE 2", "spawns": [{"type": "sprinter", "member": "ryu", "hp": 61, "exp": 16, "money": 30}, {"type": "rusher", "member": "iemitsu", "hp": 76, "exp": 12, "money": 25}, {"type": "sprinter", "member": "hajimaru", "hp": 61, "exp": 16, "money": 30}, {"type": "bruiser", "member": "namanew", "hp": 155, "exp": 24, "money": 45}]}]}, {"index": 24, "id": "A24", "name": "竹林の小道", "sign": "竹林の小道", "district": 5, "districtName": "第5地区 工房と用水路", "intent": "視界の悪い想定。予備動作の読みが重要。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 1.8, "priceScale": 3.0, "prev": 23, "next": 25, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "grappler", "member": "meganezar", "hp": 130, "exp": 30, "money": 50}, {"type": "rusher", "member": "tatsuya", "hp": 76, "exp": 12, "money": 25}, {"type": "sprinter", "member": "ryu", "hp": 61, "exp": 16, "money": 30}]}, {"label": "WAVE 2", "spawns": [{"type": "grappler", "member": "meganezar", "hp": 130, "exp": 30, "money": 50}, {"type": "bruiser", "member": "namanew", "hp": 155, "exp": 24, "money": 45}, {"type": "rusher", "member": "iemitsu", "hp": 76, "exp": 12, "money": 25}, {"type": "sprinter", "member": "hajimaru", "hp": 61, "exp": 16, "money": 30}]}]}, {"index": 25, "id": "A25", "name": "図書館前通り", "sign": "図書館前", "district": 5, "districtName": "第5地区 工房と用水路", "intent": "第5地区の締め。静と動の緩急。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 1.8, "priceScale": 3.0, "prev": 24, "next": 26, "shortcutBackTo": 21, "waves": [{"label": "WAVE 1", "spawns": [{"type": "bruiser", "member": "namanew", "hp": 155, "exp": 24, "money": 45}, {"type": "grappler", "member": "meganezar", "hp": 130, "exp": 30, "money": 50}, {"type": "rusher", "member": "tatsuya", "hp": 76, "exp": 12, "money": 25}]}, {"label": "WAVE 2", "spawns": [{"type": "sprinter", "member": "ryu", "hp": 61, "exp": 16, "money": 30}, {"type": "bruiser", "member": "namanew", "hp": 155, "exp": 24, "money": 45}, {"type": "grappler", "member": "meganezar", "hp": 130, "exp": 30, "money": 50}, {"type": "rusher", "member": "iemitsu", "hp": 76, "exp": 12, "money": 25}]}]}, {"index": 26, "id": "A26", "name": "体育館前広場", "sign": "体育館前", "district": 6, "districtName": "第6地区 城門と広場", "intent": "広い広場。パワー型・掴み型の重厚編成。", "existing": false, "boss": false, "shopAfterClear": true, "hpScale": 2.0, "priceScale": 3.5, "prev": 25, "next": 27, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "bruiser", "member": "namanew", "hp": 172, "exp": 24, "money": 45}, {"type": "grappler", "member": "meganezar", "hp": 144, "exp": 30, "money": 50}, {"type": "sprinter", "member": "hajimaru", "hp": 68, "exp": 16, "money": 30}]}, {"label": "WAVE 2", "spawns": [{"type": "bruiser", "member": "namanew", "hp": 172, "exp": 24, "money": 45}, {"type": "rusher", "member": "tatsuya", "hp": 84, "exp": 12, "money": 25}, {"type": "grappler", "member": "meganezar", "hp": 144, "exp": 30, "money": 50}, {"type": "sprinter", "member": "ryu", "hp": 68, "exp": 16, "money": 30}]}]}, {"index": 27, "id": "A27", "name": "駅前ロータリー", "sign": "駅前ロータリー", "district": 6, "districtName": "第6地区 城門と広場", "intent": "人通りが多い。誤爆注意と応援の両立。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 2.0, "priceScale": 3.5, "prev": 26, "next": 28, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "rusher", "member": "iemitsu", "hp": 84, "exp": 12, "money": 25}, {"type": "sprinter", "member": "hajimaru", "hp": 68, "exp": 16, "money": 30}, {"type": "grappler", "member": "meganezar", "hp": 144, "exp": 30, "money": 50}]}, {"label": "WAVE 2", "spawns": [{"type": "sprinter", "member": "ryu", "hp": 68, "exp": 16, "money": 30}, {"type": "rusher", "member": "tatsuya", "hp": 84, "exp": 12, "money": 25}, {"type": "bruiser", "member": "namanew", "hp": 172, "exp": 24, "money": 45}, {"type": "sprinter", "member": "hajimaru", "hp": 68, "exp": 16, "money": 30}]}]}, {"index": 28, "id": "A28", "name": "バス通り", "sign": "バス通り", "district": 6, "districtName": "第6地区 城門と広場", "intent": "長い直線。最終調整の混成編成。", "existing": false, "boss": false, "shopAfterClear": false, "hpScale": 2.0, "priceScale": 3.5, "prev": 27, "next": 29, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "sprinter", "member": "ryu", "hp": 68, "exp": 16, "money": 30}, {"type": "bruiser", "member": "namanew", "hp": 172, "exp": 24, "money": 45}, {"type": "rusher", "member": "iemitsu", "hp": 84, "exp": 12, "money": 25}]}, {"label": "WAVE 2", "spawns": [{"type": "grappler", "member": "meganezar", "hp": 144, "exp": 30, "money": 50}, {"type": "sprinter", "member": "hajimaru", "hp": 68, "exp": 16, "money": 30}, {"type": "bruiser", "member": "namanew", "hp": 172, "exp": 24, "money": 45}, {"type": "rusher", "member": "tatsuya", "hp": 84, "exp": 12, "money": 25}]}]}, {"index": 29, "id": "A29", "name": "城門前広場", "sign": "城門前", "district": 6, "districtName": "第6地区 城門と広場", "intent": "ボス直前。店で整えてから広場へ。6人全員の総力戦。", "existing": false, "boss": false, "shopAfterClear": true, "hpScale": 2.0, "priceScale": 3.5, "prev": 28, "next": 30, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "rusher", "member": "tatsuya", "hp": 84, "exp": 12, "money": 25}, {"type": "sprinter", "member": "ryu", "hp": 68, "exp": 16, "money": 30}, {"type": "bruiser", "member": "namanew", "hp": 172, "exp": 24, "money": 45}, {"type": "grappler", "member": "meganezar", "hp": 144, "exp": 30, "money": 50}]}, {"label": "WAVE 2", "spawns": [{"type": "rusher", "member": "iemitsu", "hp": 84, "exp": 12, "money": 25}, {"type": "sprinter", "member": "hajimaru", "hp": 68, "exp": 16, "money": 30}, {"type": "bruiser", "member": "namanew", "hp": 172, "exp": 24, "money": 45}, {"type": "grappler", "member": "meganezar", "hp": 144, "exp": 30, "money": 50}]}]}, {"index": 30, "id": "A30", "name": "みんなの広場", "sign": "みんなの広場", "district": 6, "districtName": "第6地区 城門と広場", "intent": "既存エリア3を最終エリアへ。ボス・わがままマグマ固定。", "existing": true, "boss": true, "shopAfterClear": false, "hpScale": 2.0, "priceScale": 3.5, "prev": 29, "next": null, "shortcutBackTo": null, "waves": [{"label": "WAVE 1", "spawns": [{"type": "grappler", "member": "meganezar", "hp": 144, "exp": 30, "money": 50}, {"type": "bruiser", "member": "namanew", "hp": 172, "exp": 24, "money": 45}, {"type": "sprinter", "member": "hajimaru", "hp": 68, "exp": 16, "money": 30}]}, {"label": "WARNING", "spawns": [{"type": "boss", "member": null, "hp": 540, "exp": 120, "money": 300}]}]}]};
+const areas = DATA.areas;
+const memberName = id => id ? DATA.members[id].name : "—";
+const typeLabel = t => DATA.enemies[t].label;
+let selected = 1;
+let state;
+function reset(){
+  state = { current:1, x:50, visited:new Set([1]), cleared:new Set(),
+            exp:0, level:1, money:0, bentos:0, hp:138, maxHp:138 };
+  log("A01 道場前通りから開始。右の出入り口はクリアするまで開きません。");
+  render();
+}
+function log(msg){
+  const el=document.getElementById("log");
+  el.innerHTML = "<div>"+msg+"</div>" + el.innerHTML;
+}
+function areaTotals(a){
+  let hp=0,exp=0,money=0,count=0;
+  a.waves.forEach(w=>w.spawns.forEach(s=>{hp+=s.hp;exp+=s.exp;money+=s.money;count++;}));
+  return {hp,exp,money,count};
+}
+function canForward(i){ return i<30 && (state.cleared.has(i) || state.visited.has(i+1)); }
+function canBack(i){ return i>1 && state.visited.has(i-1); }
+function renderMap(){
+  const map=document.getElementById("map"); map.innerHTML="";
+  for(let d=1; d<=6; d++){
+    const div=document.createElement("div"); div.className="district";
+    div.innerHTML="<h3>"+DATA.districts[d-1].name+"（敵HP×"+DATA.districts[d-1].hp_scale+
+                  "／店価格×"+DATA.districts[d-1].price_scale+"）</h3>";
+    const row=document.createElement("div"); row.className="row";
+    areas.filter(a=>a.district===d).forEach((a,i)=>{
+      if(i>0){ const ar=document.createElement("div"); ar.className="arrow"; ar.textContent="→"; row.appendChild(ar); }
+      const b=document.createElement("button"); b.className="node";
+      if(a.index===selected) b.classList.add("selected");
+      if(a.index===state.current) b.classList.add("current");
+      if(state.cleared.has(a.index)) b.classList.add("cleared");
+      if(!state.visited.has(a.index)) b.classList.add("locked");
+      const t=areaTotals(a);
+      b.innerHTML="<span class='id'>"+a.id+"</span> "+a.name+"<br>"+
+        (a.existing?"<span class='badge existing'>既存</span>":"")+
+        (a.shopAfterClear?"<span class='badge shop'>店</span>":"")+
+        (a.boss?"<span class='badge boss'>ボス固定</span>":"")+
+        (state.cleared.has(a.index)?"<span class='badge'>クリア済</span>":"")+
+        "<br>敵"+t.count+"体 / "+a.waves.length+"ウェーブ";
+      b.onclick=()=>{selected=a.index; render();};
+      row.appendChild(b);
+    });
+    div.appendChild(row);
+    const last=areas[d*5-1];
+    if(last.shortcutBackTo){
+      const s=document.createElement("div"); s.className="shortcut";
+      s.textContent="近道: "+last.id+" クリア後 → A"+String(last.shortcutBackTo).padStart(2,"0")+" へ戻れる（一方通行）";
+      div.appendChild(s);
+    }
+    map.appendChild(div);
+  }
+}
+function renderDetail(){
+  const a=areas[selected-1]; const t=areaTotals(a);
+  let html="<table>"+
+    "<tr><th>"+a.id+" "+a.name+"</th><td>看板「"+a.sign+"」／ "+a.districtName+"</td></tr>"+
+    "<tr><th>接続</th><td>"+(a.prev?"◀ A"+String(a.prev).padStart(2,"0"):"（開始地点）")+
+      " ／ "+(a.next?"A"+String(a.next).padStart(2,"0")+" ▶":"（最終エリア）")+
+      (a.shortcutBackTo?" ／ 近道→A"+String(a.shortcutBackTo).padStart(2,"0"):"")+"</td></tr>"+
+    "<tr><th>フラグ</th><td>訪問:"+(state.visited.has(a.index)?"済":"未")+" ／ クリア:"+
+      (state.cleared.has(a.index)?"済（敵なし・再戦なし）":"未")+
+      " ／ 次への出入り口:"+(a.next?(canForward(a.index)?"開":"閉（クリア必須）"):"なし")+"</td></tr>"+
+    "<tr><th>店</th><td>"+(a.shopAfterClear?"クリア後に寄り道商店（回復のみ、価格×"+a.priceScale+"）":"なし")+"</td></tr>"+
+    "<tr><th>合計</th><td>敵"+t.count+"体／敵HP合計"+t.hp+"／経験値"+t.exp+"／お金"+t.money+"円</td></tr>"+
+    "<tr><th>意図</th><td>"+a.intent+"</td></tr></table><h3 style='font-size:13px;color:#9fd8e8'>ウェーブ編成・東海オナラ配置</h3><table>"+
+    "<tr><th>ウェーブ</th><th>編成（メンバー／タイプ／HP）</th></tr>";
+  a.waves.forEach(w=>{
+    html+="<tr><td>"+w.label+"</td><td>"+
+      w.spawns.map(s=> s.type==="boss" ? "わがままマグマ（ボス／HP"+s.hp+"）"
+        : memberName(s.member)+"（"+typeLabel(s.type)+"／HP"+s.hp+"）").join("、")+"</td></tr>";
+  });
+  html+="</table><p class='note'>同時出現2体・同時攻撃1体は現行のまま。3体目以降は出現待ちです。</p>";
+  document.getElementById("detail").innerHTML=html;
+}
+function renderHud(){
+  const a=areas[state.current-1];
+  document.getElementById("hud").innerHTML=
+    "<span>現在地 "+a.id+" "+a.name+"</span><span>Lv"+state.level+"</span>"+
+    "<span>経験値 "+state.exp+"</span><span>所持金 "+state.money+"円</span>"+
+    "<span>持ち帰り弁当 "+state.bentos+"/3</span><span>クリア "+state.cleared.size+"/30</span>";
+  document.getElementById("avatar").style.left="calc("+state.x+"% - 15px)";
+  document.getElementById("btnClear").disabled = state.cleared.has(state.current);
+  document.getElementById("btnClear").textContent = state.current===30
+    ? "ボスを落ち着かせてクリアする" : "このエリアをクリアする（ウェーブ消化を省略）";
+}
+function render(){ renderMap(); renderDetail(); renderHud(); }
+function move(dir){
+  state.x = Math.max(0, Math.min(100, state.x + dir*10));
+  if(state.x>=100){
+    if(canForward(state.current)){
+      const from=state.current; state.current++; state.x=12;
+      const first=!state.visited.has(state.current);
+      state.visited.add(state.current); selected=state.current;
+      log("A"+String(from).padStart(2,"0")+" → A"+String(state.current).padStart(2,"0")+" "+
+          areas[state.current-1].name+" へ移動"+(first&&areas[from-1].shopAfterClear?"（初回は店を挟む想定）":"")+"。");
+    } else {
+      state.x=92;
+      log(state.current===30 ? "最終エリアです。先はありません。" :
+          "出入り口は閉じています。まずこのエリアをクリアしてください。");
+    }
+  } else if(state.x<=0){
+    if(canBack(state.current)){
+      state.current--; state.x=88; selected=state.current;
+      log("A"+String(state.current).padStart(2,"0")+" "+areas[state.current-1].name+" へ戻りました（クリア済みは敵なし）。");
+    } else { state.x=8; log("これ以上戻れません（開始地点）。"); }
+  }
+  render();
+}
+function clearCurrent(){
+  const a=areas[state.current-1]; const t=areaTotals(a);
+  if(state.cleared.has(a.index)) return;
+  state.cleared.add(a.index); state.exp+=t.exp; state.money+=t.money;
+  let ups=0;
+  while(state.exp >= 55 + (state.level-1)*60){
+    state.exp -= 55 + (state.level-1)*60; state.level++; ups++;
+    state.maxHp += 12; state.hp = Math.min(state.maxHp, state.hp+12);
+  }
+  log(a.id+" "+a.name+" クリア。経験値+"+t.exp+"／お金+"+t.money+"円"+
+      (ups?"／レベルアップ×"+ups+" → Lv"+state.level:"")+
+      (a.shopAfterClear?"／寄り道商店が開きました":"")+
+      (a.shortcutBackTo?"／A"+String(a.shortcutBackTo).padStart(2,"0")+"への近道が開きました":"")+"。");
+  if(a.index===30) log("全30エリアクリア。みんなと仲良くできる街になりました。");
+  render();
+}
+function shop(){
+  const a=areas[state.current-1];
+  if(!a.shopAfterClear || !state.cleared.has(a.index)){
+    log("店は、店のあるエリアをクリアした後に寄れます（回復のみ）。"); return;
+  }
+  const bento=DATA.shopItems.find(i=>i.id==="bento");
+  const price=Math.round(bento.price*a.priceScale/5)*5;
+  if(state.bentos>=3){ log("持ち帰り弁当は上限3個です。"); return; }
+  if(state.money<price){ log("お金が足りません（持ち帰り弁当 "+price+"円）。"); return; }
+  state.money-=price; state.bentos++;
+  log("寄り道商店で持ち帰り弁当を購入（"+price+"円、価格×"+a.priceScale+"）。所持 "+state.bentos+"/3。");
+  render();
+}
+document.getElementById("btnLeft").onclick=()=>move(-1);
+document.getElementById("btnRight").onclick=()=>move(1);
+document.getElementById("btnClear").onclick=clearCurrent;
+document.getElementById("btnShop").onclick=shop;
+document.getElementById("btnReset").onclick=reset;
+document.addEventListener("keydown",e=>{
+  if(e.key==="ArrowLeft") move(-1);
+  if(e.key==="ArrowRight") move(1);
+});
+reset();
+</script>
+</body>
+</html>
